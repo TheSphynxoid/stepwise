@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { createRng, runSimulation } from "./core";
 import type { PrecomputedTrace, Simulation, SimulationResult, SimulationRunOptions } from "./core";
 import { useTrace } from "./use-trace";
@@ -8,6 +8,7 @@ import type { TraceOptions, TracePlayer } from "./use-trace";
 import { inputPart, useRunLinks } from "./use-run-links";
 import type { SyncInputOptions } from "./use-run-links";
 import type { StepwiseStep } from "./types";
+import { isDev } from "./env";
 
 export type { SyncInputOptions };
 
@@ -40,7 +41,6 @@ export interface SimulationPlayer<S extends StepwiseStep> extends TracePlayer<S>
   seed: number;
 }
 
-const isDev = typeof process !== "undefined" && process.env?.NODE_ENV !== "production";
 
 /**
  * A live trace: run `simulation` on `input` and play the result. Change the
@@ -62,23 +62,13 @@ export function useSimulation<Input, S extends StepwiseStep>(
   opts?: SimulationOptions<S, Input>
 ): SimulationPlayer<S> {
   const { seed, maxSteps, syncInput, initialTrace, ...traceOpts } = opts ?? {};
-  // The trace input's JSON, computed once: matching is by content, so a fresh
-  // but equal input object still counts as the precomputed one.
-  const traceJson = useRef<{ trace: unknown; json: string | undefined }>({ trace: undefined, json: undefined });
-  const initialRef = useRef(initialTrace);
-  initialRef.current = initialTrace;
+  const precomputedFor = usePrecomputedMatch(initialTrace);
   const result: SimulationResult<S> = useMemo(() => {
-    const t = initialRef.current;
-    if (t && createRng(seed ?? 0).seed === t.seed) {
-      if (traceJson.current.trace !== t) traceJson.current = { trace: t, json: safeJson(t.input) };
-      const json = traceJson.current.json;
-      if (json !== undefined && json === safeJson(input)) {
-        return { steps: t.steps, truncated: false, error: null, seed: t.seed };
-      }
-    }
+    const t = precomputedFor(input, seed);
+    if (t) return { steps: t.steps, truncated: false, error: null, seed: t.seed };
     return runSimulation(simulation, input, { seed, maxSteps });
-    // initialTrace is read through a ref: it only seeds the first match, it is not a trigger.
-  }, [simulation, input, seed, maxSteps]);
+    // initialTrace is not a trigger: it only stands in for a matching run.
+  }, [simulation, input, seed, maxSteps, precomputedFor]);
   const trace = useTrace(result.steps, traceOpts);
 
   useRebuiltInputWarning(input);
@@ -102,6 +92,27 @@ export function safeJson(value: unknown): string | undefined {
 }
 
 /**
+ * Internal: the precomputed trace that stands in for the run on `input` and
+ * `seed`, or null. It matches when the seed does and the input does by
+ * content (JSON), so a fresh but equal input object still counts; `also`
+ * adds a cheaper check that runs first (a walk's choices). The returned
+ * function is stable and reads the latest `initialTrace`.
+ */
+export function usePrecomputedMatch<T extends { input: unknown; seed: number }>(initialTrace: T | undefined) {
+  const initialRef = useRef(initialTrace);
+  initialRef.current = initialTrace;
+  // The trace input's JSON, computed once per trace.
+  const traceJson = useRef<{ trace: unknown; json: string | undefined }>({ trace: undefined, json: undefined });
+  return useCallback((input: unknown, seed: number | string | undefined, also?: (t: T) => boolean): T | null => {
+    const t = initialRef.current;
+    if (!t || createRng(seed ?? 0).seed !== t.seed || (also && !also(t))) return null;
+    if (traceJson.current.trace !== t) traceJson.current = { trace: t, json: safeJson(t.input) };
+    const json = traceJson.current.json;
+    return json !== undefined && json === safeJson(input) ? t : null;
+  }, []);
+}
+
+/**
  * Dev-only: an input rebuilt on every render (`useSimulation(sim, { arr, target })`
  * inline) recomputes the trace each render without any error. Warn once when
  * the identity keeps changing while the content doesn't.
@@ -119,12 +130,7 @@ export function useRebuiltInputWarning(input: unknown, hook = "useSimulation") {
     p.input = input;
     return;
   }
-  let json: string | undefined;
-  try {
-    json = JSON.stringify(input);
-  } catch {
-    json = undefined;
-  }
+  const json = safeJson(input);
   p.streak = json !== undefined && json === p.json ? p.streak + 1 : 0;
   p.input = input;
   p.json = json;

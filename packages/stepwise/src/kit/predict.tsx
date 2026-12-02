@@ -6,12 +6,17 @@ import { canAnswer } from "../core";
 import type { StepwiseStep } from "../types";
 import type { PromptsRun } from "../use-prompts";
 import { useExplainer, usePromptsToggle } from "./explainer";
+import { isDev } from "../env";
+import type { StepwiseTheme } from "../theme";
+
+/** Internal: the kit's small themed button (Prompt, PredictToggle, Choices). */
+export const kitButton = (theme: StepwiseTheme, variant: "ghost" | "outline" | "primary", className?: string) =>
+  cn(theme.buttonBase, theme.buttonVariants[variant], "h-7 px-2.5 text-xs disabled:opacity-40", className);
 
 // The prompt parts. The state lives in the provider (the run is an option of
 // the simulation it plays); these only draw it. Both render nothing without
 // prompts in the definition, so a layout can include them unconditionally.
 
-const isDev = typeof process !== "undefined" && process.env?.NODE_ENV !== "production";
 
 /** `explain` is the author's: drawn when it is something React can draw. */
 const drawable = (x: unknown): x is ReactNode =>
@@ -47,8 +52,7 @@ export function Prompt({
     console.warn("[stepwise] Prompt: this prompt has no options (free text); pass `render` to draw its input.");
   }, [freeText]);
   if (!run || !predict) return null;
-  const button = (variant: "ghost" | "outline" | "primary") =>
-    cn(theme.buttonBase, theme.buttonVariants[variant], "h-7 px-2.5 text-xs disabled:opacity-40");
+  const button = (variant: "ghost" | "outline" | "primary") => kitButton(theme, variant);
   const startOver = run.inputLocked ? (
     <button type="button" onClick={run.restart} className={button("ghost")}>
       Start over
@@ -150,12 +154,7 @@ export function PredictToggle({
       aria-checked={enabled}
       disabled={!prompts.canToggle}
       onClick={() => setEnabled(!enabled)}
-      className={cn(
-        theme.buttonBase,
-        theme.buttonVariants[enabled ? "primary" : "outline"],
-        "h-7 self-start px-2.5 text-xs disabled:opacity-40",
-        className
-      )}
+      className={kitButton(theme, enabled ? "primary" : "outline", cn("self-start", className))}
     >
       {children ?? "Predict mode"}
     </button>

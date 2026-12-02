@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { applyAnswer, retriesLeft, settledAnswer, skipEntry } from "./core";
 import type { EvaluatorResult, Prompt, PromptContext, PromptEntry, PromptRecord, Verdict } from "./core";
 import type { Simulation, WalkSimulation, WalkStep } from "./core";
+import { parseList, serializeList } from "./use-run-links";
 
 // Internal to usePrompts (not exported from any entry): the sources as walks,
 // record lookups, and the answer link format.
@@ -100,33 +101,13 @@ export function linkedAnswersOf<A>(rec: PromptRecord<A>): (A | undefined)[] {
   return out;
 }
 
-// Answers in the hash: each serialized and URI-encoded (dots too), joined by
-// "."; a skipped entry is an empty segment.
-export function serializeAnswers<A>(answers: readonly (A | undefined)[], serialize: (a: A) => string): string {
-  return answers.map((a) => (a === undefined ? "" : encodeURIComponent(serialize(a)).replace(/\./g, "%2E"))).join(".");
-}
+// Answers in the hash: the list link format, a skipped entry as an empty segment.
+export const serializeAnswers = <A>(answers: readonly (A | undefined)[], serialize: (a: A) => string): string =>
+  serializeList(answers, serialize);
 
 /** The linked answers, or null when any segment doesn't parse (the whole list is then ignored). */
-export function parseAnswers<A>(raw: string, parse: (v: string) => A | null): (A | undefined)[] | null {
-  if (raw === "") return [];
-  const out: (A | undefined)[] = [];
-  for (const part of raw.split(".")) {
-    if (part === "") {
-      out.push(undefined);
-      continue;
-    }
-    let value: string;
-    try {
-      value = decodeURIComponent(part);
-    } catch {
-      return null;
-    }
-    const a = parse(value);
-    if (a === null) return null;
-    out.push(a);
-  }
-  return out;
-}
+export const parseAnswers = <A>(raw: string, parse: (v: string) => A | null): (A | undefined)[] | null =>
+  parseList(raw, parse, true);
 
 /**
  * The record on a new trace (an input change under "keep"): generator entries

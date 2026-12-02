@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "./cn";
 import { flattenChapters } from "./core";
@@ -83,6 +83,38 @@ export interface ScrubberLabels {
   frame?: (i: number) => string;
 }
 
+// One frame's segment. Memoized: on a playback tick only the two segments
+// whose `active` flips re-render (toneAt/titleAt/onSeek from the hooks are
+// stable), not the whole strip.
+const Segment = memo(function Segment({
+  i,
+  active,
+  toneAt,
+  titleAt,
+  onSeek,
+  theme,
+}: {
+  i: number;
+  active: boolean;
+  toneAt?: (i: number) => StepTone;
+  titleAt?: (i: number) => string;
+  onSeek: (i: number) => void;
+  theme: StepwiseTheme;
+}) {
+  return (
+    <div
+      aria-hidden="true"
+      title={titleAt ? titleAt(i) : `frame ${i + 1}`}
+      onClick={() => onSeek(i)}
+      className={cn(
+        "h-3.5 flex-1 min-w-[3px] rounded-[2px] transition-all cursor-pointer",
+        theme.toneSegment[toneAt?.(i) ?? "neutral"],
+        active && "ring-2 ring-primary scale-y-150"
+      )}
+    />
+  );
+});
+
 export function StepScrubber({
   count,
   index,
@@ -144,17 +176,7 @@ export function StepScrubber({
   const valueText = labels?.frame ? labels.frame(index) : (titleAt?.(index) ?? `frame ${index + 1} of ${count}`);
 
   const segment = (i: number) => (
-    <div
-      key={i}
-      aria-hidden="true"
-      title={titleAt ? titleAt(i) : `frame ${i + 1}`}
-      onClick={() => onSeek(i)}
-      className={cn(
-        "h-3.5 flex-1 min-w-[3px] rounded-[2px] transition-all cursor-pointer",
-        theme.toneSegment[toneAt?.(i) ?? "neutral"],
-        i === index && "ring-2 ring-primary scale-y-150"
-      )}
-    />
+    <Segment key={i} i={i} active={i === index} toneAt={toneAt} titleAt={titleAt} onSeek={onSeek} theme={theme} />
   );
 
   // Grouped mode: consecutive segments sharing a groupOf value render inside
@@ -163,11 +185,12 @@ export function StepScrubber({
   let rows: ReactNode;
   if (groupOf) {
     const groups: number[][] = [];
+    let lastG: number | undefined;
     for (let i = 0; i < count; i++) {
       const g = groupOf(i);
-      const lastGroup = groups[groups.length - 1];
-      if (lastGroup && groupOf(lastGroup[0]) === g) lastGroup.push(i);
+      if (groups.length > 0 && g === lastG) groups[groups.length - 1].push(i);
       else groups.push([i]);
+      lastG = g;
     }
     rows = groups.map((units, gi) => (
       <div
@@ -348,7 +371,15 @@ export function ChapterNav({
   className?: string;
   theme?: StepwiseTheme;
 }) {
-  const flat = flattenChapters(chapters);
+  // Each chapter's place in the flat order, once per chapters array (the
+  // first one wins when ids repeat, as findIndex did).
+  const flatIndexOf = useMemo(() => {
+    const m = new Map<string, number>();
+    flattenChapters(chapters).forEach((f, i) => {
+      if (!m.has(f.chapter.id)) m.set(f.chapter.id, i);
+    });
+    return m;
+  }, [chapters]);
   // The row scrolls sideways when the chapters don't fit: keep the active
   // one in view, centered, by scrolling the row only (scrollIntoView would
   // also scroll the page, fighting the reader's own scrolling).
@@ -366,7 +397,7 @@ export function ChapterNav({
   const renderRow = (items: Chapter[], depth: number): ReactNode => {
     const indent = "— ".repeat(depth);
     return items.map((chapter) => {
-      const flatIndex = flat.findIndex((f) => f.chapter.id === chapter.id);
+      const flatIndex = flatIndexOf.get(chapter.id) ?? -1;
       const isActive = flatIndex === active;
       return (
         <div key={chapter.id} className={cn("flex items-center", depth > 0 && "gap-1")}>
@@ -668,10 +699,8 @@ export function ShortcutsDialog({
 }) {
   // SSR-safe portal: render only after mount (invariant: no portals during
   // SSR), and hooks run unconditionally before the early return.
-  const [mounted, setMounted] = useState(false);
+  const mounted = useMounted();
   const trapRef = useFocusTrap(open);
-
-  useEffect(() => setMounted(true), []);
 
   // Escape closes from anywhere; Tab containment comes from the focus trap.
   useEffect(() => {
@@ -730,8 +759,3 @@ export function ShortcutsDialog({
     document.body
   );
 }
-
-
-
-
-

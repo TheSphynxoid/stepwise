@@ -33,11 +33,9 @@ export function useChapters(chapters: Chapter[]): ChaptersApi {
   activeRef.current = active;
 
   const core = useSteps(flat.length, { initialIndex: 0 });
-  // core.go is referentially stable; the tracker reaches it through a ref so
-  // the effect below never depends on the core identity (which churns with
-  // the index).
-  const coreGoRef = useRef(core.go);
-  coreGoRef.current = core.go;
+  // go is referentially stable: depend on it, never on `core` (it churns
+  // with the index).
+  const { go } = core;
 
   // Scroll → cursor (external input drives the sequence). Depending only on
   // `mounted` (+ the chapter count) matters: if this effect re-ran on every
@@ -68,7 +66,7 @@ export function useChapters(chapters: Chapter[]): ChaptersApi {
       }
       if (best !== activeRef.current) {
         setActive(best);
-        coreGoRef.current(best);
+        go(best);
       }
     };
     const onScroll = () => {
@@ -82,7 +80,7 @@ export function useChapters(chapters: Chapter[]): ChaptersApi {
       window.removeEventListener("resize", onScroll);
       if (raf) cancelAnimationFrame(raf);
     };
-  }, [mounted, flat.length]);
+  }, [mounted, flat.length, go]);
 
   useEffect(() => setMounted(true), []);
 
@@ -90,11 +88,11 @@ export function useChapters(chapters: Chapter[]): ChaptersApi {
     const entry = flatRef.current[i];
     if (!entry) return;
     setActive(i);
-    coreGoRef.current(i);
+    go(i);
     const el = document.getElementById(entry.chapter.id);
     if (!el) return;
     el.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, []);
+  }, [go]);
 
   const next = useCallback(() => {
     if (activeRef.current < flatRef.current.length - 1) goTo(activeRef.current + 1);

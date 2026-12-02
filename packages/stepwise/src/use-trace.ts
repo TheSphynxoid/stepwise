@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef } from "react";
+import { useCallback, useMemo, useReducer, useRef } from "react";
 import { reanchor, sameSteps, stepKey } from "./core";
 import { useStepPlayer } from "./use-step-player";
 import type { StepPlayer, StepPlayerOptions } from "./use-step-player";
 import type { StepTone, StepwiseStep } from "./types";
+import { useIsomorphicLayoutEffect } from "./env";
 
 export interface TraceOptions<S extends StepwiseStep> extends Omit<StepPlayerOptions, "total" | "holdAt"> {
   /**
@@ -23,7 +24,6 @@ export interface TraceOptions<S extends StepwiseStep> extends Omit<StepPlayerOpt
 
 // Re-anchoring must land before paint, or the old index flashes against the
 // new trace for a frame. Layout effects don't run on the server.
-const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 export interface TracePlayer<S extends StepwiseStep> {
   /** The underlying player — pass it to PlayerBar. */

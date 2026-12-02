@@ -181,12 +181,11 @@ export function Term({ id, children, className }: { id: string; children?: React
   // Inside a glossary appendix, references become anchor links to the entry's
   // row instead of nested tooltips.
   if (inAppendix) {
-    const linked = ctx?.byId.get(id);
-    if (!linked) return <span className={className}>{display}</span>;
+    if (!entry) return <span className={className}>{display}</span>;
     return (
       <a
-        href={`#glossary-${linked.id}`}
-        title={linked.term}
+        href={`#glossary-${entry.id}`}
+        title={entry.term}
         className={cn("text-accent underline underline-offset-4 hover:text-primary", className)}
       >
         {display}
@@ -329,9 +328,9 @@ export function GlossaryAppendix({
   /** Replace the default row renderer entirely. */
   renderEntry?: (entry: GlossaryEntry) => ReactNode;
 }) {
-  const ctxEntries = useContext(GlossaryContext)?.entries;
-  const theme = useContext(GlossaryContext)?.theme ?? defaultTheme;
-  const list = entries ?? ctxEntries;
+  const ctx = useContext(GlossaryContext);
+  const theme = ctx?.theme ?? defaultTheme;
+  const list = entries ?? ctx?.entries;
 
   if (!list || list.length === 0) return null;
 

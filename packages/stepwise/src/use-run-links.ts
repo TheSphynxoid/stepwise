@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { readHashParam, writeHashParam } from "./use-step-player";
+import { useIsomorphicLayoutEffect } from "./env";
 
 // Shared by useSimulation (syncInput) and useWalk (syncInput + syncChoices):
 // a run's identity in the URL hash, next to the player's frame. On mount the
@@ -34,7 +35,6 @@ export interface LinkPart<T> {
   restore: (value: T) => void;
 }
 
-const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 const NONE = Symbol("none");
 
 export function useRunLinks(
@@ -119,18 +119,54 @@ export function inputPart<Input>(sync: SyncInputOptions<Input> | undefined, inpu
   return {
     key: sync.key,
     read: (raw) => {
-      // A hand-mangled link (`#in=%`) is malformed, not fatal: the throw
-      // would land in a mount effect and take the page down.
-      let value: string;
-      try {
-        value = decodeURIComponent(raw);
-      } catch {
-        return null;
-      }
-      return sync.parse(value);
+      const value = decodePart(raw);
+      return value === null ? null : sync.parse(value);
     },
     write: (v) => encodeURIComponent(sync.serialize(v as Input)),
     value: input,
     restore: (v) => sync.onRestore(v as Input),
   };
+}
+
+/**
+ * A hash part's text, decoded; null for a malformed escape. A hand-mangled
+ * link (`#in=%`) is malformed, not fatal: the throw would land in a mount
+ * effect and take the page down.
+ */
+export function decodePart(raw: string): string | null {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A list in one hash part (a walk's choices, the answers): each item
+ * serialized and URI-encoded, dots too, then joined by "."; an undefined
+ * item (a skipped answer) is an empty segment.
+ */
+export function serializeList<T>(items: readonly (T | undefined)[], serialize: (item: T) => string): string {
+  return items.map((v) => (v === undefined ? "" : encodeURIComponent(serialize(v)).replace(/\./g, "%2E"))).join(".");
+}
+
+/**
+ * The list a hash part holds, or null when any segment doesn't parse (the
+ * whole list is then ignored). With `holes`, an empty segment is a skipped
+ * item; without, it goes to `parse` like any other.
+ */
+export function parseList<T>(raw: string, parse: (v: string) => T | null, holes: boolean): (T | undefined)[] | null {
+  if (raw === "") return [];
+  const out: (T | undefined)[] = [];
+  for (const part of raw.split(".")) {
+    if (holes && part === "") {
+      out.push(undefined);
+      continue;
+    }
+    const value = decodePart(part);
+    const item = value === null ? null : parse(value);
+    if (item === null) return null;
+    out.push(item);
+  }
+  return out;
 }

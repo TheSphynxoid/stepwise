@@ -1,12 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSteps } from "./use-steps";
 import { usePrefersReducedMotion } from "./use-prefers-reduced-motion";
+import { useIsomorphicLayoutEffect } from "./env";
 
 // Layout effects run before paint and before rAF callbacks — what the prepend
 // compensation and the seed landing need. No-op'd on the server (SSR warning).
-const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 export interface LessonStreamOptions {
   /** Lesson to open on (deep link). Clamped. Default 0. */
@@ -67,8 +67,7 @@ export function useLessonStream(count: number, opts: LessonStreamOptions = {}): 
   const reducedMotion = usePrefersReducedMotion();
 
   const core = useSteps(count, { initialIndex: Math.max(0, seed) });
-  const coreGoRef = useRef(core.go);
-  coreGoRef.current = core.go;
+  const { go } = core; // stable: safe in the scroll loop's deps
   const activeRef = useRef(core.index);
   activeRef.current = core.index;
 
@@ -136,7 +135,7 @@ export function useLessonStream(count: number, opts: LessonStreamOptions = {}): 
       if (best === -1) best = Math.min(...blocks.current.keys());
       if (best !== activeRef.current) {
         activeRef.current = best;
-        coreGoRef.current(best);
+        go(best);
         onActiveRef.current?.(best);
       }
 
@@ -164,7 +163,7 @@ export function useLessonStream(count: number, opts: LessonStreamOptions = {}): 
       window.removeEventListener("resize", onScroll);
       if (raf) cancelAnimationFrame(raf);
     };
-  }, [count, expandTo]);
+  }, [count, expandTo, go]);
 
   // Re-run the loop after the window grows: freshly mounted blocks may
   // already satisfy an approach condition without any scroll event.
@@ -175,7 +174,7 @@ export function useLessonStream(count: number, opts: LessonStreamOptions = {}): 
   // Prepend anchor: a scroll-driven preload slides content in above the
   // reader; compensate by the prepended height before paint.
   const firstRef = useRef(first);
-  useIsoLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     if (first < firstRef.current && causeRef.current === "scroll") {
       let height = 0;
       for (let i = first; i < firstRef.current; i++) {
@@ -189,7 +188,7 @@ export function useLessonStream(count: number, opts: LessonStreamOptions = {}): 
 
   // Seed landing: exactly once, before first paint — no race with a router's
   // own scroll management.
-  useIsoLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     if (!scrollToSeed || seed <= 0) return;
     blocks.current.get(seed)?.scrollIntoView({ block: "start", behavior: "auto" });
     // eslint-disable-next-line react-hooks/exhaustive-deps

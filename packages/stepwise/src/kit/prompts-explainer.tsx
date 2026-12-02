@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { fail, isChoicePoint, normalizeOptions, pass, resolveInput, settledAnswer } from "../core";
+import { fail, isChoicePoint, normalizeOptions, pass, settledAnswer } from "../core";
 import type {
   AnyExplainerDefinition,
   ExplainerPredict,
@@ -18,9 +18,8 @@ import type { StepwiseStep } from "../types";
 import { usePrompts } from "../use-prompts";
 import type { PromptsRun, PromptSource } from "../use-prompts";
 import { choicesOf } from "../use-prompts-parts";
-import type { SyncInputOptions } from "../use-simulation";
 import type { TracePlayer } from "../use-trace";
-import { Shell, hashKey, parseChoice, useReportError } from "./explainer";
+import { Shell, hashKey, parseChoice, useChooseOptions, useDefinitionInput, useReportError } from "./explainer";
 import type { ExplainerProps, PredictApi, WalkApi } from "./explainer";
 
 // The explainer over a definition that asks (`predict`, `prompts`): the
@@ -69,13 +68,7 @@ export function PromptsExplainer<Input, S extends StepwiseStep>(
   props: ExplainerProps<Input, S> & { definition: AnyExplainerDefinition<Input, S> }
 ) {
   const { definition, trace, id, link = true, autoPlay = false, promptsEnabled } = props;
-  // Read once, at mount, like a live explainer's input (see LiveExplainer).
-  const [input, setInputState] = useState<Input>(() =>
-    resolveInput(definition, props as unknown as { input?: Input } & Record<string, unknown>)
-  );
-  const { serialize, parse } = definition.input;
-  const syncInput: SyncInputOptions<Input> | undefined =
-    link && serialize && parse ? { key: hashKey(id, "in"), serialize, parse, onRestore: setInputState } : undefined;
+  const { input, setInputState, syncInput } = useDefinitionInput(definition, props);
   const walkDef = definition.walk ? (definition as WalkExplainerDefinition<Input, S, string>) : null;
   const predictDef = walkDef ? undefined : definition.predict;
   const settings = (definition.prompts ?? {}) as ExplainerPrompts<S & WalkStep>;
@@ -182,12 +175,7 @@ export function PromptsExplainer<Input, S extends StepwiseStep>(
   );
 
   // A walk's choices, over the run (Choices draws them).
-  const step = run.step;
-  const walkOptions = useMemo(() => {
-    if (!chooseDef) return [];
-    const raw = typeof chooseDef.options === "function" ? (step ? chooseDef.options(step) : []) : chooseDef.options;
-    return normalizeOptions(raw);
-  }, [chooseDef, step]);
+  const walkOptions = useChooseOptions(chooseDef, run.step);
   const recordRef = useRef(record);
   recordRef.current = record;
   const choiceAt = useCallback((frame: number) => {

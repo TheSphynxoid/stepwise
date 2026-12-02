@@ -50,11 +50,16 @@ function traceFor<Input, S extends StepwiseStep>(
   assertJsonInput(definition, input);
   const key = JSON.stringify([input, definition.seed]);
   const hit = byInput.get(key);
-  if (hit) return hit as PrecomputedTrace<Input, S>;
+  if (hit) {
+    // Least recently used goes first: a hit moves to the end.
+    byInput.delete(key);
+    byInput.set(key, hit);
+    return hit as PrecomputedTrace<Input, S>;
+  }
   // precompute throws for a broken explainer: nothing is cached, the render fails.
   const trace = precompute(definition, input);
   byInput.set(key, trace as PrecomputedTrace<unknown, StepwiseStep>);
-  // Maps iterate in insertion order: the first key is the oldest.
+  // Maps iterate in insertion order: the first key is the least recently used.
   if (byInput.size > MAX_TRACES) byInput.delete(byInput.keys().next().value as string);
   return trace;
 }

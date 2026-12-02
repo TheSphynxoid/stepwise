@@ -1,3 +1,5 @@
+import { isDev } from "../env";
+
 // Which explainer on the page owns the keyboard, and whether two of them
 // would write the same URL-hash keys. Module-level state, deliberately: the
 // explainers don't know about each other, and nothing here runs at module
@@ -11,7 +13,6 @@ interface Entry {
   keyed: boolean;
 }
 
-const isDev = typeof process !== "undefined" && process.env?.NODE_ENV !== "production";
 
 let entries: Entry[] = [];
 let activeToken: object | null = null;

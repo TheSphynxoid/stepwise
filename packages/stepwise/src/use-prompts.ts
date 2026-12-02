@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { EMPTY_RECORD, applyAnswer, canAnswer, reachEntry, retriesLeft as retriesLeftOf, scoreOf } from "./core";
 import { sameSteps, settledAnswer, skipEntry, stepKey, structuralEqual, toVerdict, truncateAfter } from "./core";
 import type { EntryStatus, EvaluatorResult, Prompt, PromptContext, PromptEntry, PromptRecord } from "./core";
 import type { PromptScore, PromptSpec, Simulation, Verdict, WalkSimulation, WalkStep } from "./core";
+import { useRebuiltInputWarning } from "./use-simulation";
 import type { SimulationPlayer } from "./use-simulation";
 import type { WalkOptions } from "./use-walk";
 import { useWalkRun } from "./use-walk-run";
@@ -13,6 +14,7 @@ import type { LinkPart } from "./use-run-links";
 import { STEPS_WALK, asWalk, choicesOf, entryAt, inputChangeOf, isLocked, linkedAnswersOf } from "./use-prompts-parts";
 import { parseAnswers, remapRecord, restoreStep, sameList, serializeAnswers } from "./use-prompts-parts";
 import type { Feedback, Found, InputChange, Judge, Judged, Restore } from "./use-prompts-parts";
+import { useIsomorphicLayoutEffect, isDev } from "./env";
 
 // Prompts: "the reader answers at a step". One answer record (./core
 // prompts.ts) fed from two declarations: a generator step's `prompt` (the
@@ -104,8 +106,6 @@ export interface PromptsRun<S extends WalkStep, A> extends SimulationPlayer<S> {
   score: PromptScore;
 }
 
-const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
-const isDev = typeof process !== "undefined" && process.env?.NODE_ENV !== "production";
 
 /**
  * Ask the reader at a step: predict what happens next, a running quiz, a
@@ -266,15 +266,18 @@ export function usePrompts<Input, S extends WalkStep, A = string>(
   // for one commit (the run links compare by identity before applying the
   // linked frame).
   const restoreRef = useRef<Restore<A> | null>(null);
-  const linkText = syncAnswers ? serializeAnswers(linkedAnswersOf(record), syncAnswers.serialize) : "";
+  // Once per record, not per playback render.
+  const linked = useMemo(() => linkedAnswersOf(record), [record]);
+  const serializeAnswer = syncAnswers?.serialize;
+  const linkText = useMemo(() => (serializeAnswer ? serializeAnswers(linked, serializeAnswer) : ""), [linked, serializeAnswer]);
   const linkRef = useRef<{ text: string; value: readonly (A | undefined)[]; pinned: "set" | "shown" | null }>({
     text: linkText,
-    value: linkedAnswersOf(record),
+    value: linked,
     pinned: null,
   });
   if (linkRef.current.pinned === "set") linkRef.current.pinned = "shown";
   else if (linkRef.current.pinned === null && !restoreRef.current && linkRef.current.text !== linkText) {
-    linkRef.current = { text: linkText, value: linkedAnswersOf(record), pinned: null };
+    linkRef.current = { text: linkText, value: linked, pinned: null };
   }
 
   // Judging state: feedback per frame, the one verdict in flight, and the
@@ -315,8 +318,6 @@ export function usePrompts<Input, S extends WalkStep, A = string>(
     ...runOpts,
     holdAt: holdAtRun,
     stopAt,
-    hookName: "usePrompts",
-    rebuiltInputWarning: !isSteps,
     links: [
       syncAnswers
         ? ({
@@ -329,6 +330,8 @@ export function usePrompts<Input, S extends WalkStep, A = string>(
         : null,
     ],
   });
+  // A steps source's input is built here, not by the caller: nothing to warn about.
+  useRebuiltInputWarning(isSteps ? null : input, "usePrompts");
   stepsRef.current = result.steps;
   const { player } = trace;
   const { release, next, setPlaying, reset, jump } = player;
@@ -345,9 +348,12 @@ export function usePrompts<Input, S extends WalkStep, A = string>(
     console.error("[stepwise] usePrompts: a judge threw; the answer counts as a miss.", e);
   }, []);
 
-  /** Judge an answer now (restoring, re-judging): "async" when the judge returns a promise. */
-  const judgeNow = useCallback(
-    (found: Found<A, S>, answer: A, f: number): Judged => {
+  /**
+   * Call the prompt's judge on an answer at f: the verdict now (null without
+   * a judge; a throw counts as a miss), or the promise of one.
+   */
+  const callJudge = useCallback(
+    (found: Found<A, S>, answer: A, f: number): Exclude<Judged, "async"> | { promise: Promise<EvaluatorResult> } => {
       const judgeFn = judgeOf(found.prompt);
       if (!judgeFn) return { verdict: null, error: null };
       const steps = stepsRef.current;
@@ -358,13 +364,21 @@ export function usePrompts<Input, S extends WalkStep, A = string>(
         reportError(e);
         return { verdict: { status: "fail" }, error: e };
       }
-      if (typeof (out as Promise<EvaluatorResult>)?.then === "function") {
-        (out as Promise<EvaluatorResult>).then(undefined, () => {});
-        return "async";
-      }
+      if (typeof (out as Promise<EvaluatorResult>)?.then === "function") return { promise: out as Promise<EvaluatorResult> };
       return { verdict: toVerdict(out as EvaluatorResult), error: null };
     },
     [judgeOf, reportError]
+  );
+
+  /** Judge an answer now (restoring, re-judging): "async" when the judge returns a promise. */
+  const judgeNow = useCallback(
+    (found: Found<A, S>, answer: A, f: number): Judged => {
+      const judged = callJudge(found, answer, f);
+      if (!("promise" in judged)) return judged;
+      judged.promise.then(undefined, () => {});
+      return "async";
+    },
+    [callJudge]
   );
 
   const proceed = useCallback(() => {
@@ -423,22 +437,10 @@ export function usePrompts<Input, S extends WalkStep, A = string>(
       }
       if (!canAnswer(entry)) return; // final: nothing left to change
       commit(rec);
-      const judgeFn = judgeOf(found.prompt);
-      if (!judgeFn) {
-        settle(f, entry, answer, null, null);
-        return;
-      }
       const steps = stepsRef.current;
-      let out: EvaluatorResult | Promise<EvaluatorResult>;
-      try {
-        out = judgeFn(answer, { step: steps[f], frame: f, steps });
-      } catch (e) {
-        reportError(e);
-        settle(f, entry, answer, { status: "fail" }, e);
-        return;
-      }
-      if (typeof (out as Promise<EvaluatorResult>)?.then !== "function") {
-        settle(f, entry, answer, toVerdict(out as EvaluatorResult), null);
+      const judged = callJudge(found, answer, f);
+      if (!("promise" in judged)) {
+        settle(f, entry, answer, judged.verdict, judged.error);
         return;
       }
       // Async: dropped if the record was restarted, the trace changed, the
@@ -455,7 +457,7 @@ export function usePrompts<Input, S extends WalkStep, A = string>(
         if (entryAt(recordRef.current, f, found.id) !== entry) return;
         settle(f, entry, answer, verdict, error);
       };
-      (out as Promise<EvaluatorResult>).then(
+      judged.promise.then(
         (r) => finish(toVerdict(r), null),
         (e) => {
           reportError(e);
@@ -463,7 +465,7 @@ export function usePrompts<Input, S extends WalkStep, A = string>(
         }
       );
     },
-    [promptAt, reach, commit, judgeOf, settle, reportError]
+    [promptAt, reach, commit, callJudge, settle, reportError]
   );
 
   const skip = useCallback(() => {

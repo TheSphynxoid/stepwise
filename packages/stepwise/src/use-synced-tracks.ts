@@ -70,7 +70,15 @@ export function useSyncedTracks<T extends Tracks>(tracks: T, opts?: SyncedTracks
 
   // Shallow memo over the track arrays: `{ a, b }` is a fresh object every
   // render, but the arrays inside are what matter.
-  const cache = useRef<{ names: string[]; arrays: unknown[]; keyed: boolean; rows: AlignedRow[] } | null>(null);
+  // `labels`: each row's tone and title, built on the first toneAt/titleAt
+  // call per alignment (the scrubber asks for every row on every frame).
+  const cache = useRef<{
+    names: string[];
+    arrays: unknown[];
+    keyed: boolean;
+    rows: AlignedRow[];
+    labels?: { tones: StepTone[]; titles: string[] };
+  } | null>(null);
   const names = Object.keys(tracks);
   const arrays = names.map((n) => tracks[n]);
   const c = cache.current;
@@ -86,10 +94,6 @@ export function useSyncedTracks<T extends Tracks>(tracks: T, opts?: SyncedTracks
 
   const player = useStepPlayer({ ...playerOpts, total: rows.length });
 
-  const tracksRef = useRef(tracks);
-  tracksRef.current = tracks;
-  const rowsRef = useRef(rows);
-  rowsRef.current = rows;
 
   const frame = rows.length === 0 ? -1 : Math.max(0, Math.min(player.index, rows.length - 1));
   const row = frame >= 0 ? rows[frame] : undefined;
@@ -114,29 +118,28 @@ export function useSyncedTracks<T extends Tracks>(tracks: T, opts?: SyncedTracks
     return out;
   }, [aligned, row]);
 
-  const moved = useCallback((i: number) => {
-    const r = rowsRef.current[i];
-    if (!r) return [];
-    return Object.keys(r)
-      .filter((n) => !r[n as keyof typeof r].held)
-      .map((n) => ({ name: n, step: tracksRef.current[n]?.[r[n as keyof typeof r].index] }))
-      .filter((m): m is { name: string; step: StepwiseStep<object> } => !!m.step);
+  const labels = useCallback(() => {
+    const c = cache.current!;
+    if (!c.labels) {
+      const tones: StepTone[] = [];
+      const titles: string[] = [];
+      c.rows.forEach((r, i) => {
+        // The tracks that moved on this row (a held one shows its last step).
+        const moved: { name: string; step: StepwiseStep<object> }[] = [];
+        c.names.forEach((name, t) => {
+          const cell = r[name];
+          const step = cell && !cell.held ? (c.arrays[t] as readonly StepwiseStep<object>[])[cell.index] : undefined;
+          if (step) moved.push({ name, step });
+        });
+        tones.push(TONE_RANK.find((tone) => moved.some((m) => m.step.tone === tone)) ?? "neutral");
+        titles.push(moved.length ? moved.map((m) => `${m.name}: ${m.step.label}`).join(" · ") : `frame ${i + 1}`);
+      });
+      c.labels = { tones, titles };
+    }
+    return c.labels;
   }, []);
-
-  const toneAt = useCallback(
-    (i: number): StepTone => {
-      const tones = moved(i).map((m) => m.step.tone);
-      return TONE_RANK.find((t) => tones.includes(t)) ?? "neutral";
-    },
-    [moved]
-  );
-  const titleAt = useCallback(
-    (i: number) => {
-      const parts = moved(i).map((m) => `${m.name}: ${m.step.label}`);
-      return parts.length ? parts.join(" · ") : `frame ${i + 1}`;
-    },
-    [moved]
-  );
+  const toneAt = useCallback((i: number): StepTone => labels().tones[i] ?? "neutral", [labels]);
+  const titleAt = useCallback((i: number) => labels().titles[i] ?? `frame ${i + 1}`, [labels]);
 
   return useMemo(
     () => ({ player, frame, total: rows.length, tracks: view, rows, toneAt, titleAt }),

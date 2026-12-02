@@ -4,7 +4,7 @@ import { createElement, type ReactElement, type ReactNode } from "react";
 import { cn } from "../cn";
 import { CodeBlock, PlayerBar } from "../components";
 import { useExplainer, useExplainerView } from "./explainer";
-import { Prompt } from "./predict";
+import { kitButton, Prompt } from "./predict";
 import { useStepParts } from "./step-parts";
 
 // The explainer's parts: each reads a provider and renders one thing.
@@ -101,11 +101,7 @@ export function Choices({
           disabled={!walk.asking}
           aria-pressed={answered === o.value}
           onClick={() => walk.choose(o.value)}
-          className={cn(
-            theme.buttonBase,
-            theme.buttonVariants[answered === o.value ? "primary" : "outline"],
-            "h-7 px-2.5 text-xs disabled:opacity-40"
-          )}
+          className={kitButton(theme, answered === o.value ? "primary" : "outline")}
         >
           {o.label}
         </button>

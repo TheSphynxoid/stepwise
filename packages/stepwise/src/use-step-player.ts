@@ -185,16 +185,7 @@ export function useStepPlayer({
   const startedRef = useRef(started);
   startedRef.current = started;
 
-  // Where a forward move from `from` toward `to` ends up: on the cursor when
-  // it already sits on a gated frame, else on the first gated frame in
-  // (from, to], else on `to`. Backward and null moves pass through.
-  const gateTarget = useCallback((from: number, to: number) => {
-    const gate = stopAtRef.current;
-    if (!gate || to <= from) return to;
-    if (from >= 0 && gate(from)) return from;
-    for (let f = from + 1; f <= to; f++) if (gate(f)) return f;
-    return to;
-  }, []);
+  const gateTarget = useCallback((from: number, to: number) => gatedTarget(stopAtRef.current, from, to), []);
 
   const engineRef = useRef(engine);
   engineRef.current = engine;
@@ -549,4 +540,17 @@ export function writeHashParam(hash: string, key: string, value: string): string
   if (i >= 0) parts[i] = pair;
   else parts.push(pair);
   return `#${parts.join("&")}`;
+}
+
+/**
+ * Internal: where a forward move from `from` toward `to` ends up under a
+ * `stopAt` gate: on `from` when it already sits on a gated frame, else on the
+ * first gated frame in (from, to], else on `to`. Backward and null moves pass
+ * through. A move from the start is `from = -1`.
+ */
+export function gatedTarget(gate: ((frame: number) => boolean) | undefined, from: number, to: number): number {
+  if (!gate || to <= from) return to;
+  if (from >= 0 && gate(from)) return from;
+  for (let f = from + 1; f <= to; f++) if (gate(f)) return f;
+  return to;
 }

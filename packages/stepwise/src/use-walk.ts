@@ -1,9 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { diffTraces, stepKey } from "./core";
 import type { TraceDiff, WalkSimulation, WalkStep } from "./core";
+import { useRebuiltInputWarning } from "./use-simulation";
 import type { SimulationOptions, SimulationPlayer } from "./use-simulation";
-import { useWalkRun } from "./use-walk-run";
+import { parseList, serializeList } from "./use-run-links";
+import { indexKey, useWalkRun } from "./use-walk-run";
+import { useIsomorphicLayoutEffect, isDev } from "./env";
 
 /** Keep the choices in the URL hash (`#path=a.b.a`), so a link replays the same walk. */
 export interface SyncChoicesOptions<Choice> {
@@ -49,8 +53,6 @@ export interface WalkPlayer<S extends WalkStep, Choice> extends SimulationPlayer
   lastChange: TraceDiff | null;
 }
 
-const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
-const isDev = typeof process !== "undefined" && process.env?.NODE_ENV !== "production";
 
 /**
  * A walk: a simulation that branches on the reader's choices (see
@@ -75,20 +77,22 @@ export function useWalk<Input, S extends WalkStep, Choice>(
   const [choices, setChoices] = useState<readonly Choice[]>(() => initialChoices ?? []);
   const choicesRef = useRef(choices);
   choicesRef.current = choices;
-  const { result, trace, lastChange } = useWalkRun(simulation, input, choices, {
+  const { result, trace } = useWalkRun(simulation, input, choices, {
     ...runOpts,
     links: [
       syncChoices
         ? {
             key: syncChoices.key,
-            read: (raw) => parsePath(raw, syncChoices.parse),
-            write: (v) => serializePath(v as readonly Choice[], syncChoices.serialize),
+            read: (raw) => parseList(raw, syncChoices.parse, false),
+            write: (v) => serializeList(v as readonly Choice[], syncChoices.serialize),
             value: choices,
             restore: (v) => setChoices(v as readonly Choice[]),
           }
         : null,
     ],
   });
+  useRebuiltInputWarning(input, "useWalk");
+  const lastChange = useLastChange(result.steps, runOpts.anchor === "index" ? indexKey : runOpts.keyOf);
   const resultRef = useRef(result);
   resultRef.current = result;
   const { jump, release } = trace.player;
@@ -154,24 +158,18 @@ export function useWalk<Input, S extends WalkStep, Choice>(
   );
 }
 
-// Choices in the hash: each serialized and URI-encoded (dots too), joined by ".".
-function serializePath<Choice>(choices: readonly Choice[], serialize: (c: Choice) => string): string {
-  return choices.map((c) => encodeURIComponent(serialize(c)).replace(/\./g, "%2E")).join(".");
-}
-
-function parsePath<Choice>(raw: string, parse: (v: string) => Choice | null): readonly Choice[] | null {
-  if (raw === "") return [];
-  const out: Choice[] = [];
-  for (const part of raw.split(".")) {
-    let value: string;
-    try {
-      value = decodeURIComponent(part);
-    } catch {
-      return null;
-    }
-    const c = parse(value);
-    if (c === null) return null;
-    out.push(c);
+/**
+ * What the last re-run changed, paired the same way the playhead anchors.
+ * Diffed once per new steps array, never on a playback render.
+ */
+function useLastChange<S extends WalkStep>(
+  steps: readonly S[],
+  keyFn: ((step: S, index: number) => string | undefined) | undefined
+): TraceDiff | null {
+  const ref = useRef<{ steps: readonly S[]; change: TraceDiff | null }>({ steps, change: null });
+  if (ref.current.steps !== steps) {
+    const keyOf = keyFn ?? (steps.some((s) => stepKey(s) !== undefined) ? stepKey : undefined);
+    ref.current = { steps, change: diffTraces(ref.current.steps, steps, { keyOf }) };
   }
-  return out;
+  return ref.current.change;
 }

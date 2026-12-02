@@ -69,10 +69,9 @@ export function useGuidedTour(steps: TourStepInput[], opts?: GuidedTourOptions):
   stepsRef.current = steps;
   const driverRef = useRef(opts?.driver);
   driverRef.current = opts?.driver;
-  // core.go is referentially stable; reach it through a ref so the callbacks
-  // below (and the driver effect) don't churn with the cursor.
-  const coreGoRef = useRef(core.go);
-  coreGoRef.current = core.go;
+  // go is referentially stable, so the callbacks below (and the driver
+  // effect) don't churn with the cursor.
+  const { go } = core;
   const cursorRef = useRef(core.index);
   cursorRef.current = core.index;
 
@@ -108,9 +107,9 @@ export function useGuidedTour(steps: TourStepInput[], opts?: GuidedTourOptions):
         return;
       }
       setRunning(true);
-      coreGoRef.current(target);
+      go(target);
     },
-    [settle]
+    [settle, go]
   );
 
   const goTo = useCallback(

@@ -40,6 +40,7 @@ import { StepParts } from "./step-parts";
 import { Predict } from "./predict";
 import { PromptsExplainer } from "./prompts-explainer";
 import { activate, isActive, register } from "./registry";
+import { isDev } from "../env";
 
 // The explainer kit: one provider around useSimulation (useWalk for a walk,
 // useTrace for a recorded run) plus flat part components that read it from
@@ -160,7 +161,6 @@ export const usePromptsToggle = (): boolean => useContext(ToggleContext);
 // The view lives apart from the api: it is the author's component, not state.
 const ViewContext = createContext<ComponentType | null>(null);
 
-const isDev = typeof process !== "undefined" && process.env?.NODE_ENV !== "production";
 
 export function useExplainer<Input = unknown, S extends StepwiseStep = StepwiseStep>(): ExplainerApi<Input, S> {
   const api = useContext(ExplainerContext);
@@ -180,6 +180,39 @@ export function useExplainerView(): ComponentType {
 }
 
 export const hashKey = (id: string | undefined, key: string) => (id ? `${id}.${key}` : key);
+
+/**
+ * Internal: an explainer's input and its `${id}.in` link. Input props are
+ * read once, at mount: a page that re-renders with a new but equal literal
+ * must neither recompute nor wipe the reader's edits. resolveInput never
+ * reads a reserved prop name as a field, the same rule `precomputed` applies
+ * on the server, so both sides resolve one input.
+ */
+export function useDefinitionInput<Input, S extends StepwiseStep>(
+  definition: AnyExplainerDefinition<Input, S>,
+  props: ExplainerProps<Input, S>
+) {
+  const { id, link = true } = props;
+  const [input, setInputState] = useState<Input>(() =>
+    resolveInput(definition, props as unknown as { input?: Input } & Record<string, unknown>)
+  );
+  const { serialize, parse } = definition.input;
+  const syncInput: SyncInputOptions<Input> | undefined =
+    link && serialize && parse ? { key: hashKey(id, "in"), serialize, parse, onRestore: setInputState } : undefined;
+  return { input, setInputState, syncInput };
+}
+
+/** Internal: the options a walk's `choose` offers at `step` (none without one). */
+export function useChooseOptions<S extends StepwiseStep>(
+  chooseDef: WalkExplainerDefinition<unknown, S, string>["choose"] | undefined,
+  step: S | null | undefined
+) {
+  return useMemo(() => {
+    if (!chooseDef) return [];
+    const raw = typeof chooseDef.options === "function" ? (step ? chooseDef.options(step) : []) : chooseDef.options;
+    return normalizeOptions(raw);
+  }, [chooseDef, step]);
+}
 
 /**
  * The explainer shell: runs `definition` (or plays a recorded `trace`) and
@@ -203,16 +236,7 @@ function LiveExplainer<Input, S extends StepwiseStep>(
   props: ExplainerProps<Input, S> & { definition: ExplainerDefinition<Input, S> }
 ) {
   const { definition, trace, id, link = true, autoPlay = false } = props;
-  // Input props are read once, at mount: a page that re-renders with a new
-  // but equal literal must neither recompute nor wipe the reader's edits.
-  // resolveInput never reads a reserved prop name as a field, the same rule
-  // `precomputed` applies on the server, so both sides resolve one input.
-  const [input, setInputState] = useState<Input>(() =>
-    resolveInput(definition, props as unknown as { input?: Input } & Record<string, unknown>)
-  );
-  const { serialize, parse } = definition.input;
-  const syncInput: SyncInputOptions<Input> | undefined =
-    link && serialize && parse ? { key: hashKey(id, "in"), serialize, parse, onRestore: setInputState } : undefined;
+  const { input, setInputState, syncInput } = useDefinitionInput(definition, props);
   const sim = useSimulation(definition.simulation, input, {
     seed: definition.seed,
     maxSteps: definition.maxSteps,
@@ -222,14 +246,12 @@ function LiveExplainer<Input, S extends StepwiseStep>(
     syncInput,
   });
   useReportError(definition.name, sim.error);
-  // useState's setter is already stable; the wrapper only pins the type.
-  const setInput = useCallback((next: Input | ((prev: Input) => Input)) => setInputState(next), []);
   return (
     <Shell
       {...props}
       sim={sim}
       input={input}
-      setInput={setInput}
+      setInput={setInputState}
       editable
       error={sim.error}
       truncated={sim.truncated}
@@ -241,13 +263,7 @@ function WalkExplainer<Input, S extends StepwiseStep>(
   props: ExplainerProps<Input, S> & { definition: WalkExplainerDefinition<Input, S, string> }
 ) {
   const { definition, trace, id, link = true, autoPlay = false } = props;
-  // Read once, at mount, like a live explainer's input (see LiveExplainer).
-  const [input, setInputState] = useState<Input>(() =>
-    resolveInput(definition, props as unknown as { input?: Input } & Record<string, unknown>)
-  );
-  const { serialize, parse } = definition.input;
-  const syncInput: SyncInputOptions<Input> | undefined =
-    link && serialize && parse ? { key: hashKey(id, "in"), serialize, parse, onRestore: setInputState } : undefined;
+  const { input, setInputState, syncInput } = useDefinitionInput(definition, props);
   const { choose: chooseDef } = definition;
   const syncChoices: SyncChoicesOptions<string> | undefined = link
     ? { key: hashKey(id, "path"), serialize: (c) => c, parse: (v) => parseChoice(chooseDef, v) }
@@ -265,12 +281,7 @@ function WalkExplainer<Input, S extends StepwiseStep>(
     syncChoices,
   });
   useReportError(definition.name, walk.error);
-  const setInput = useCallback((next: Input | ((prev: Input) => Input)) => setInputState(next), []);
-  const step = walk.step;
-  const options = useMemo(() => {
-    const raw = typeof chooseDef.options === "function" ? (step ? chooseDef.options(step) : []) : chooseDef.options;
-    return normalizeOptions(raw);
-  }, [chooseDef, step]);
+  const options = useChooseOptions(chooseDef, walk.step);
   const asking = walk.choicePoints.includes(walk.frame);
   const { choices, choose, choiceAt, awaiting } = walk;
   const walkApi = useMemo<WalkApi>(
@@ -282,7 +293,7 @@ function WalkExplainer<Input, S extends StepwiseStep>(
       {...props}
       sim={walk as unknown as TracePlayer<S> & { steps: readonly S[] }}
       input={input}
-      setInput={setInput}
+      setInput={setInputState}
       editable
       error={walk.error}
       truncated={walk.truncated}
