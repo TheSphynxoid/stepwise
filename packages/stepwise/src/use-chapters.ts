@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSteps } from "./use-steps";
 import { flattenChapters } from "./core";
 import type { Chapter } from "./types";
+import { onViewportChange } from "./viewport";
 
 export interface ChaptersApi {
   /** Index of the chapter currently in view (flattened order). */
@@ -43,9 +44,7 @@ export function useChapters(chapters: Chapter[]): ChaptersApi {
   // derived chapter before the smooth scroll has moved the viewport.
   useEffect(() => {
     if (!mounted) return;
-    let raf = 0;
     const update = () => {
-      raf = 0;
       const flat = flatRef.current;
       const mid = window.innerHeight / 2;
       let best = -1;
@@ -69,17 +68,8 @@ export function useChapters(chapters: Chapter[]): ChaptersApi {
         go(best);
       }
     };
-    const onScroll = () => {
-      if (!raf) raf = requestAnimationFrame(update);
-    };
     update();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", onScroll);
-    return () => {
-      window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", onScroll);
-      if (raf) cancelAnimationFrame(raf);
-    };
+    return onViewportChange(update).stop;
   }, [mounted, flat.length, go]);
 
   useEffect(() => setMounted(true), []);

@@ -242,10 +242,8 @@ export function useStepPlayer({
     setHeld(null);
     releasedRef.current = new Set();
     first();
-    if (engineRef.current) {
-      engineApiRef.current.seek?.(0);
-      engineApiRef.current.play?.();
-    }
+    engineApiRef.current.seek?.(0);
+    engineApiRef.current.play?.();
   }, [first, clearEnded]);
 
   const reset = useCallback(() => {
@@ -254,7 +252,7 @@ export function useStepPlayer({
     clearEnded();
     setHeld(null);
     releasedRef.current = new Set();
-    if (engineRef.current) engineApiRef.current.pause?.();
+    engineApiRef.current.pause?.();
   }, [clearEnded]);
 
   const seek = useCallback(
@@ -267,10 +265,8 @@ export function useStepPlayer({
       setHeld(null);
       const target = gateTarget(cursorRef.current, Math.max(0, Math.min(f, t - 1)));
       go(target);
-      if (engineRef.current) {
-        engineApiRef.current.pause?.();
-        engineApiRef.current.seek?.(stopAtRef.current ? target : f);
-      }
+      engineApiRef.current.pause?.();
+      engineApiRef.current.seek?.(stopAtRef.current ? target : f);
     },
     [go, clearEnded, gateTarget]
   );
@@ -288,10 +284,8 @@ export function useStepPlayer({
       setHeld(null);
       const target = gateTarget(cursorRef.current, Math.min(cursorRef.current + 1, t - 1));
       if (!stopAtRef.current || target === cursorRef.current + 1) coreNext();
-      if (engineRef.current) {
-        engineApiRef.current.pause?.();
-        engineApiRef.current.seek?.(target);
-      }
+      engineApiRef.current.pause?.();
+      engineApiRef.current.seek?.(target);
     },
     [coreNext, clearEnded, gateTarget]
   );
@@ -302,10 +296,8 @@ export function useStepPlayer({
     setHeld(null);
     const target = Math.max(0, cursorRef.current - 1);
     corePrev();
-    if (engineRef.current) {
-      engineApiRef.current.pause?.();
-      engineApiRef.current.seek?.(target);
-    }
+    engineApiRef.current.pause?.();
+    engineApiRef.current.seek?.(target);
   }, [corePrev, clearEnded]);
 
   const toggle = useCallback(
@@ -327,10 +319,8 @@ export function useStepPlayer({
         releasedRef.current.add(cursorRef.current);
         setHeld(null);
       }
-      if (engineRef.current) {
-        if (nextPlaying) engineApiRef.current.play?.();
-        else engineApiRef.current.pause?.();
-      }
+      if (nextPlaying) engineApiRef.current.play?.();
+      else engineApiRef.current.pause?.();
     },
     [start]
   );
@@ -349,7 +339,7 @@ export function useStepPlayer({
       if (t === 0) return;
       setStarted(true);
       go(Math.max(0, Math.min(f, t - 1)));
-      if (engineRef.current) engineApiRef.current.seek?.(f);
+      engineApiRef.current.seek?.(f);
     },
     [go]
   );
@@ -362,15 +352,13 @@ export function useStepPlayer({
     clearEnded();
     setHeld(null);
     go(t - 1);
-    if (engineRef.current) {
-      engineApiRef.current.pause?.();
-      engineApiRef.current.seek?.(t - 1);
-    }
+    engineApiRef.current.pause?.();
+    engineApiRef.current.seek?.(t - 1);
   }, [go, clearEnded]);
 
   const changeSpeed = useCallback((s: number) => {
     setSpeed(s);
-    if (engineRef.current) engineApiRef.current.rate?.(s);
+    engineApiRef.current.rate?.(s);
   }, []);
 
   // A new timeline wipes completion — the next playthrough ends it fresh.
@@ -472,18 +460,48 @@ export function useStepPlayer({
     readHash();
   }, [total, readHash]);
 
+  // While playing, the URL follows at most every HASH_WRITE_MS (the latest
+  // frame, trailing): browsers throttle replaceState (Safari throws past 100
+  // calls in 10 s), and a fast timer would reach that. A paused player (every
+  // manual move pauses) writes at once, and stopping flushes the last frame.
+  const indexRef = useRef(index);
+  indexRef.current = index;
+  const lastWriteAt = useRef(0);
+  const writeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const writeHash = useCallback(() => {
+    if (!syncHash) return;
+    lastWriteAt.current = Date.now();
+    const next = writeHashParam(window.location.hash, syncHash, String(indexRef.current));
+    if (window.location.hash !== next) {
+      lastWrittenHash.current = next;
+      window.history.replaceState(null, "", next);
+    }
+  }, [syncHash]);
   useEffect(() => {
     if (!syncHash || index < 0 || typeof window === "undefined") return;
     // Skip the one write that would race a just-applied hash read.
     const pending = pendingRead.current;
     pendingRead.current = null;
     if (pending !== null && pending !== index) return;
-    const next = writeHashParam(window.location.hash, syncHash, String(index));
-    if (window.location.hash !== next) {
-      lastWrittenHash.current = next;
-      window.history.replaceState(null, "", next);
+    const wait = HASH_WRITE_MS - (Date.now() - lastWriteAt.current);
+    if (playing && wait > 0) {
+      writeTimer.current ??= setTimeout(() => {
+        writeTimer.current = null;
+        writeHash();
+      }, wait);
+      return;
     }
-  }, [syncHash, index]);
+    if (writeTimer.current !== null) clearTimeout(writeTimer.current);
+    writeTimer.current = null;
+    writeHash();
+  }, [syncHash, index, playing, writeHash]);
+  useEffect(
+    () => () => {
+      if (writeTimer.current !== null) clearTimeout(writeTimer.current);
+      writeTimer.current = null;
+    },
+    []
+  );
 
   return useMemo(
     () => ({
@@ -511,6 +529,9 @@ export function useStepPlayer({
     [total, index, playing, speed, atEnd, ended, held, release, jump, live, goLive, start, reset, seek, next, prev, toggle, changeSpeed]
   );
 }
+
+/** While playing, the hash is rewritten at most this often (ms). */
+const HASH_WRITE_MS = 250;
 
 // ── Hash params ──────────────────────────────────────────────────────────────
 // The fragment is read as `&`-separated parts: `key=value` parts are params,

@@ -155,6 +155,25 @@ describe("useStepPlayer — deep linking", () => {
     expect(window.location.hash).toBe("#frame=2");
   });
 
+  it("while playing, rewrites the hash at most every 250 ms; stopping writes the last frame", () => {
+    vi.useFakeTimers();
+    const replace = vi.spyOn(window.history, "replaceState");
+    const { result } = renderHook(() =>
+      useStepPlayer({ total: 40, autoPlay: true, baseDelayMs: 50, syncHash: "frame" })
+    );
+    replace.mockClear();
+    for (let i = 0; i < 20; i++) {
+      act(() => {
+        vi.advanceTimersByTime(50);
+      });
+    }
+    expect(result.current.index).toBe(20);
+    expect(replace.mock.calls.length).toBeLessThanOrEqual(5);
+    act(() => result.current.setPlaying(false));
+    expect(window.location.hash).toBe("#frame=20");
+    replace.mockRestore();
+  });
+
   it("writes only its own key, keeping anchors and other params", () => {
     window.history.replaceState(null, "", "#intro&other=7");
     const { result } = renderHook(() => useStepPlayer({ total: 5, syncHash: "frame" }));

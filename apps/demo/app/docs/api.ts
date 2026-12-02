@@ -97,7 +97,7 @@ export const API: ApiGroup[] = [
               { name: "onEnd", type: "() => void", desc: "Fired once when playback runs to the final frame on its own. Cleared by any cursor movement." },
               { name: "respectReducedMotion", type: "boolean", def: "true", desc: "With autoPlay, land on frame 0 but stay paused under prefers-reduced-motion." },
               { name: "holdAt", type: "(frame: number) => boolean", desc: "Checkpoints: autoplay pauses on these frames and reports held. It doesn't resume on its own: call release() (a Continue button) or press play. Manual steps and seeks are never held; each checkpoint holds once per playthrough." },
-              { name: "stopAt", type: "(frame: number) => boolean", desc: "Gate forward moves: next, a seek or scrub ahead, a hash-link jump and playback stop on the first frame this returns true for (a move that starts on a gated frame doesn't pass it). Backward moves pass. Read live through a ref, so a new function each render is fine. Also an option of useTrace, useSimulation and useWalk (for useWalk, a gated link jump too). usePrompts uses it for its gate." },
+              { name: "stopAt", type: "(frame: number) => boolean", desc: "Gate forward moves: next, a seek or scrub ahead, a hash-link jump and playback stop on the first frame this returns true for (a move that starts on a gated frame doesn't pass it). Backward moves pass. Read live through a ref, so a new function each render is fine. Also an option of useTrace, useSimulation and useWalk, where a link that restores the input or the choices is gated too. usePrompts uses it for its gate." },
               { name: "follow", type: "boolean", def: "false", desc: "Follow the live edge of a growing timeline: when frames are appended while the reader is live (playing, or parked on the last frame), playback continues into them. A reader who scrubbed back or paused mid-trace stays put. With autoPlay, a player that mounts empty starts on the first frames. Checkpoints still hold; ignored with an engine." },
             ],
           },
@@ -798,7 +798,7 @@ export const API: ApiGroup[] = [
             title: "WalkOptions (plus every SimulationOptions field)",
             rows: [
               { name: "choices", type: "readonly Choice[]", desc: "Choices to start with (read once, on mount)." },
-              { name: "stopAt", type: "(frame: number) => boolean", desc: "As for useStepPlayer. A useWalk caller that passes it also gets a gated link jump; the plain walk stays free otherwise." },
+              { name: "stopAt", type: "(frame: number) => boolean", desc: "As for useStepPlayer, links that restore the input or the choices included; the plain walk stays free otherwise." },
               { name: "anchor", type: '"key" | "index"', def: '"key"', desc: "Where the playhead stays when the input changes: on the step with the same key, or at the same index (for walks where step i means \"after i inputs\", like fromGraph)." },
               { name: "syncChoices", type: "{ key, serialize, parse }", desc: "Keep the choices in the URL (#p=a.b.a). Restored together with syncInput, before the linked frame. A choice parse rejects drops the whole linked path." },
               { name: "initialTrace", type: "PrecomputedTrace<Input, S>", desc: "As for useSimulation, plus the choices: the precomputed path stands in for the run while the input matches by content, the seed matches and the choices equal trace.choices. Choice points are its await: true steps. Since 0.6." },

@@ -1,13 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { createWalkSession, isChoicePoint } from "./core";
 import type { WalkResult, WalkSession, WalkSimulation, WalkStep } from "./core";
 import { inputPart, useRunLinks } from "./use-run-links";
 import type { LinkPart } from "./use-run-links";
 import { usePrecomputedMatch } from "./use-simulation";
 import { sameList } from "./use-prompts-parts";
-import { gatedTarget } from "./use-step-player";
 import { useTrace } from "./use-trace";
 import type { TracePlayer } from "./use-trace";
 import type { WalkOptions } from "./use-walk";
@@ -81,18 +80,9 @@ export function useWalkRun<Input, S extends WalkStep, Choice>(
     },
   });
 
-  // A linked frame past a gated one (an unsettled prompt) lands on the first
-  // such frame, as any forward move from the start would.
-  const stopAtRef = useRef(traceOpts.stopAt);
-  stopAtRef.current = traceOpts.stopAt;
-  const { jump } = trace.player;
-  const linkJump = useCallback(
-    (f: number) => jump(gatedTarget(stopAtRef.current, -1, f)),
-    [jump]
-  );
-
-  // Declared after useTrace: the linked frame lands after re-anchoring.
-  useRunLinks([inputPart(syncInput, input), ...(links ?? [])], traceOpts.syncHash, linkJump);
+  // Declared after useTrace: the linked frame lands after re-anchoring. A
+  // linked frame past a gated one (an unsettled prompt) stops on that one.
+  useRunLinks([inputPart(syncInput, input), ...(links ?? [])], traceOpts.syncHash, trace.player.jump, traceOpts.stopAt);
 
   return { result, trace };
 }

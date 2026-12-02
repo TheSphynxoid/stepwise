@@ -74,7 +74,8 @@ export function useSimulation<Input, S extends StepwiseStep>(
   useRebuiltInputWarning(input);
 
   // Declared after useTrace, so the linked frame lands after re-anchoring.
-  useRunLinks([inputPart(syncInput, input)], traceOpts.syncHash, trace.player.jump);
+  // A linked frame past a stopAt gate stops on it, as the player's own link does.
+  useRunLinks([inputPart(syncInput, input)], traceOpts.syncHash, trace.player.jump, traceOpts.stopAt);
 
   return useMemo(
     () => ({ ...trace, steps: result.steps, truncated: result.truncated, error: result.error, seed: result.seed }),

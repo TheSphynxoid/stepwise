@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { readHashParam, writeHashParam } from "./use-step-player";
+import { gatedTarget, readHashParam, writeHashParam } from "./use-step-player";
 import { useIsomorphicLayoutEffect } from "./env";
 
 // Shared by useSimulation (syncInput) and useWalk (syncInput + syncChoices):
@@ -40,10 +40,14 @@ const NONE = Symbol("none");
 export function useRunLinks(
   parts: readonly (LinkPart<unknown> | null)[],
   frameKey: string | undefined,
-  jump: (frame: number) => void
+  jump: (frame: number) => void,
+  /** The player's `stopAt`: a linked frame past a gated one lands on the first such frame, as the player's own link does. */
+  stopAt?: (frame: number) => boolean
 ) {
   const partsRef = useRef(parts);
   partsRef.current = parts;
+  const stopAtRef = useRef(stopAt);
+  stopAtRef.current = stopAt;
   // Per part: the value last written or restored. Comparing against it (not
   // "skip the first run") keeps StrictMode's double effects from writing the
   // default over a linked value.
@@ -95,7 +99,7 @@ export function useRunLinks(
     const l = linked.current;
     if (!l || !l.values.every((v, i) => v === NONE || v === values[i])) return;
     linked.current = null;
-    if (l.frame !== null) jump(l.frame);
+    if (l.frame !== null) jump(gatedTarget(stopAtRef.current, -1, l.frame));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...values, jump]);
 

@@ -12,7 +12,7 @@ import type { WalkOptions } from "./use-walk";
 import { useWalkRun } from "./use-walk-run";
 import type { LinkPart } from "./use-run-links";
 import { STEPS_WALK, asWalk, choicesOf, entryAt, inputChangeOf, isLocked, linkedAnswersOf } from "./use-prompts-parts";
-import { parseAnswers, remapRecord, restoreStep, sameList, serializeAnswers } from "./use-prompts-parts";
+import { parseAnswers, remapRecord, restoreStep, sameList, serializeAnswers, statusOf } from "./use-prompts-parts";
 import type { Feedback, Found, InputChange, Judge, Judged, Restore } from "./use-prompts-parts";
 import { useIsomorphicLayoutEffect, isDev } from "./env";
 
@@ -397,7 +397,7 @@ export function usePrompts<Input, S extends WalkStep, A = string>(
         setFeedback((m) => ({ ...m, [f]: { feedback: verdict.feedback, error: null } }));
         return;
       }
-      let rec = applyAnswer(recordRef.current, f, answer, verdict ? (verdict.status as "pass" | "fail") : null);
+      let rec = applyAnswer(recordRef.current, f, answer, statusOf(verdict));
       const after = entryAt(rec, f, entry.id);
       if (!after) {
         if (isDev) console.warn(`[stepwise] usePrompts: the entry for "${entry.id}" at frame ${f} is gone; answer dropped.`);

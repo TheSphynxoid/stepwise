@@ -772,8 +772,9 @@ attempt.
 **`stopAt`** (additive, on `useStepPlayer`, `useTrace`, `useSimulation`,
 `useWalk`): `stopAt(frame)` returning true makes forward moves (next, seeks and
 scrubs ahead, a link jump) stop on that frame; backward moves pass. It is read
-live, so a changing function costs nothing. A `useWalk` caller that passes
-`stopAt` also gets a gated link jump. `usePrompts` uses it for its gate.
+live, so a changing function costs nothing. A link that also restores the
+input (`syncInput`) or a walk's choices is gated the same way. `usePrompts`
+uses it for its gate.
 
 ```tsx
 import { useState } from "react";

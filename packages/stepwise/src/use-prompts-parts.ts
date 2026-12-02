@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { applyAnswer, retriesLeft, settledAnswer, skipEntry } from "./core";
+import { applyAnswer, settledAnswer, skipEntry } from "./core";
 import type { EvaluatorResult, Prompt, PromptContext, PromptEntry, PromptRecord, Verdict } from "./core";
 import type { Simulation, WalkSimulation, WalkStep } from "./core";
 import { parseList, serializeList } from "./use-run-links";
@@ -24,6 +24,10 @@ export type Feedback = Record<number, { feedback: ReactNode; error: unknown }>;
 
 /** A verdict judged on the spot, or "async" when the judge returned a promise. */
 export type Judged = { verdict: Verdict | null; error: unknown } | "async";
+
+/** A settled verdict as applyAnswer takes it (null: unjudged). Not for "pending". */
+export const statusOf = (verdict: Verdict | null): "pass" | "fail" | null =>
+  verdict ? (verdict.status as "pass" | "fail") : null;
 
 /** A linked answer list being placed on the trace. */
 export interface Restore<A> {
@@ -146,9 +150,16 @@ export function remapRecord<A, S>(
     if (found.source === "overlay" && e.attempts.length > 0) {
       const out = judgeNow(found, e.attempts[e.attempts.length - 1], f);
       if (out !== "async" && out.verdict?.status !== "pending") {
-        const status = out.verdict ? (out.verdict.status as "pass" | "fail") : "answered";
-        entry = { ...entry, judged: out.verdict !== null, status };
-        entry.settled = status !== "fail" || retriesLeft(entry) === 0;
+        // Re-judge the last attempt: rewind it, then apply it again, so the
+        // settle rule stays core's (applyAnswer).
+        const rewound: PromptEntry<A> = {
+          ...entry,
+          judged: out.verdict !== null,
+          attempts: e.attempts.slice(0, -1),
+          status: "open",
+          settled: false,
+        };
+        entry = applyAnswer({ entries: [rewound] }, f, e.attempts[e.attempts.length - 1], statusOf(out.verdict)).entries[0];
         feedback[f] = { feedback: out.verdict?.feedback, error: out.error };
       }
     }
@@ -185,7 +196,7 @@ export function restoreStep<A, S>(
     else {
       const out = judgeNow(found, answer, f);
       if (out === "async" || out.verdict?.status === "pending") break; // left open for the reader
-      rec = applyAnswer(rec, f, answer, out.verdict ? (out.verdict.status as "pass" | "fail") : null);
+      rec = applyAnswer(rec, f, answer, statusOf(out.verdict));
       feedback[f] = { feedback: out.verdict?.feedback, error: out.error };
       if (!entryAt(rec, f, found.id)?.settled) break;
     }

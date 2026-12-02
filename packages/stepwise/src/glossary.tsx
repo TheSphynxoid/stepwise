@@ -119,6 +119,8 @@ export function Term({ id, children, className }: { id: string; children?: React
       setPos(null);
       return;
     }
+    // Inline, not the hooks' onViewportChange: this file ships alone in the
+    // shadcn registry, so it imports nothing but cn and the theme.
     let raf = 0;
     const update = () => {
       raf = 0;

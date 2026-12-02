@@ -35,6 +35,20 @@ function useLinked(initial: number, frameKey: string | undefined = "frame") {
 }
 
 describe("useSimulation — syncInput", () => {
+  it("a linked frame past a stopAt gate stops on the gate, as the player's own link does", () => {
+    window.history.replaceState(null, "", "#frame=5&n=6");
+    const { result } = renderHook(() => {
+      const [input, setInput] = useState(2);
+      return useSimulation(count, input, {
+        syncHash: "frame",
+        syncInput: syncInput(setInput),
+        stopAt: (f) => f === 3,
+      });
+    });
+    expect(result.current.steps.length).toBe(6);
+    expect(result.current.frame).toBe(3);
+  });
+
   it("restores the input from the URL, then applies the linked frame to its trace", () => {
     window.history.replaceState(null, "", "#frame=4&n=6");
     const { result } = renderHook(() => useLinked(2));

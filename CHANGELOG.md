@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Fix**: a `useSimulation` link that carries the input (`syncInput`) now honours `stopAt`: a linked frame past a gated one lands on the first such frame, as the player's own link and `useWalk` already did. It used to land on the linked frame, past the gate.
+- **Fix**: while playing, a `syncHash` player rewrites the URL at most every 250 ms (the latest frame), and writes at once when paused or stopped. A fast timer used to call `replaceState` on every frame, which Safari rejects past 100 calls in 10 seconds.
+- **Internal**: shared helpers instead of copies (precomputed-trace match, hash list format, stopAt scan, kit input wiring, scroll/resize throttling), and less work per frame (memoized scrubber segments, per-alignment tones and titles in `useSyncedTracks`, no trace diff under `usePrompts`). No API change.
+
 ## 0.7.0 — 2026-11-20
 
 - **New (experimental)**: prompts, "ask the reader at a step". `usePrompts` (from `./experimental`) records an answer per prompt, judges it (`prompt.judge`, else `judge`, else equality with `prompt.answer`, else unjudged; sync or async, a late verdict after a restart, input change or another prompt is dropped), scores it (`run.score`) and stops forward moves at an unanswered question. Prompts come from a generator step's `prompt` (the answer is the value of that `yield`, so a story branches on it) or from an `ask` overlay over any trace (predict mode). Settings: `retries` (default 0: the first answer settles a prompt), `navigation` `"gate"` / `"free"`, `autoContinue`, `enabled` / `defaultEnabled` / `readerToggle`, `onInputChange` `"lock"` / `"clear"` / `"keep"` (default: lock once a judged prompt is reached, else keep; `run.inputLocked`, `run.requestInput`, `restart()`), and `syncAnswers` (answers in the URL, restored with `syncInput` before the frame). `usePromptHistory` keeps the futures an answer cut off (`branches`, `backtracks`, `restore`). The answer record, `isChoicePoint`, `createWalkSession` and the branch tree (`addPath`, `branchesOf`) are pure and exported from `./core`.

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSteps } from "./use-steps";
 import { usePrefersReducedMotion } from "./use-prefers-reduced-motion";
 import { useIsomorphicLayoutEffect } from "./env";
+import { onViewportChange } from "./viewport";
 
 // Layout effects run before paint and before rAF callbacks — what the prepend
 // compensation and the seed landing need. No-op'd on the server (SSR warning).
@@ -119,9 +120,7 @@ export function useLessonStream(count: number, opts: LessonStreamOptions = {}): 
   // One rAF scroll loop: active tracking + approach loading.
   useEffect(() => {
     if (count === 0) return;
-    let raf = 0;
     const update = () => {
-      raf = 0;
       if (blocks.current.size === 0) return;
       const mid = window.innerHeight / 2;
       let best = -1;
@@ -150,18 +149,12 @@ export function useLessonStream(count: number, opts: LessonStreamOptions = {}): 
         expandTo(f - 1, "scroll");
       }
     };
-    const onScroll = () => {
-      if (!raf) raf = requestAnimationFrame(update);
-    };
-    scheduleRef.current = onScroll;
+    const viewport = onViewportChange(update);
+    scheduleRef.current = viewport.schedule;
     update();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", onScroll);
     return () => {
       scheduleRef.current = null;
-      window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", onScroll);
-      if (raf) cancelAnimationFrame(raf);
+      viewport.stop();
     };
   }, [count, expandTo, go]);
 
