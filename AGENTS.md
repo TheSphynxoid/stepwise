@@ -382,6 +382,9 @@ signature changes are major while we're pre-1.0.
 
 ## Known debt / next moves
 
+- **Backlog for the next release: `docs/BACKLOG.md`** (per-step delay for
+  the built-in timer, asked for by the lighthouse story game).
+
 - **Demo lives at `https://stepwise.thesphynx.net`** (Vercel, behind
   Cloudflare). The origin is set in `app/layout.tsx` (OG tags) and
   `scripts/build-registry.mjs` (registry items reference each other by
@@ -397,6 +400,9 @@ signature changes are major while we're pre-1.0.
 - `examples/next-mdx` (Next.js + MDX article) installs the **published**
   package too (a second consumer smoke test, Next + MDX + no Tailwind). Bump
   its range on minor releases, like the Vite starter.
+- `examples/vite-mdx` (Vite + MDX article, no server: `createExplainer`
+  without `precomputed`) installs the **published** package too. Bump its
+  range on minor releases.
 - `examples/vite-starter` installs the **published** package (not a
   workspace), so it doubles as a consumer smoke test. Bump its range on
   minor releases. README media (`docs/assets/hero.gif`, `social.png`,

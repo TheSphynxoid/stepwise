@@ -5,7 +5,7 @@ import { TONE_CHIP_CLASS } from "@sphynxoid/stepwise";
 import { createRng } from "@sphynxoid/stepwise/core";
 import { createExplainer, useExplainer } from "@sphynxoid/stepwise/kit";
 import type { Frame, SearchInput } from "@/lib/binary-search";
-import { binarySearch, MAX_VALUE, MIN_VALUE } from "@/lib/binary-search.explainer";
+import { binarySearch, inRange, MAX_VALUE, MIN_VALUE } from "@/lib/binary-search.explainer";
 
 const ARRAY_LEN = 7;
 
@@ -42,7 +42,7 @@ function SearchView() {
   const editTarget = (raw: string) => {
     setDraft(raw);
     const target = Number(raw);
-    if (raw.trim() === "" || !Number.isInteger(target) || target < MIN_VALUE || target > MAX_VALUE) return;
+    if (raw.trim() === "" || !inRange(target)) return;
     if (target !== input.target) edit({ ...input, target });
   };
 

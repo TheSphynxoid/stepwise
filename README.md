@@ -156,6 +156,7 @@ Details and the "everything renders unstyled" checklist: [`docs/TAILWIND-SETUP.m
 - `apps/demo`: the demo site (Next.js); every page has a "View source" panel showing its real code
 - `examples/vite-starter`: the smallest real app, installed from npm
 - [`examples/next-mdx`](examples/next-mdx): an interactive article in Next.js + MDX (editable player, predict mode, glossary)
+- [`examples/vite-mdx`](examples/vite-mdx): the same kind of article with Vite + MDX and no server
 - [`examples/export-video`](examples/export-video): record your explainer as a GIF (or frames for an MP4)
 - [`docs/RECIPES.md`](docs/RECIPES.md): Next.js + MDX, shareable links, grading a checkpoint, testing, exporting a GIF or video
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): the layering, ports/adapters, and the algorithms with the reasoning behind each

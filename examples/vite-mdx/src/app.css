@@ -1,0 +1,71 @@
+:root {
+  color-scheme: light dark;
+  --page-bg: #f6f7f9;
+  --page-fg: #16202a;
+  --page-edge: #dde3ea;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page-bg: #0b1018;
+    --page-fg: #e7ecf4;
+    --page-edge: #242c3b;
+  }
+}
+
+body {
+  margin: 0;
+  background: var(--page-bg);
+  color: var(--page-fg);
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.6;
+}
+
+.article {
+  max-width: 42rem;
+  margin: 0 auto;
+  padding: 3rem 1.25rem 4rem;
+}
+
+.article > section {
+  margin: 1.5rem 0 2.5rem;
+}
+
+.count {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--page-edge);
+  border-radius: 12px;
+}
+
+.dots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  flex: 1;
+}
+
+.dot {
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 999px;
+  border: 2px solid var(--stepwise-primary);
+  transition: background-color 0.2s ease;
+}
+
+.dot.is-on {
+  background: var(--stepwise-primary);
+}
+
+.count button {
+  font: inherit;
+  font-size: 0.85rem;
+  padding: 0.35rem 0.75rem;
+  border: 1px solid var(--page-edge);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
